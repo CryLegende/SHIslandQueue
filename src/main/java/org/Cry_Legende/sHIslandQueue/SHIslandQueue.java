@@ -78,7 +78,6 @@ public class SHIslandQueue extends JavaPlugin {
             command.setTabCompleter(admin);
         }
         startQueueProcessor();
-        getLogger().info(this.getName() + " activé ! Intervalle de création: " + creationIntervalSeconds + " secondes.");
     }
 
     @Override
@@ -88,7 +87,6 @@ public class SHIslandQueue extends JavaPlugin {
         }
         creationQueue.clear();
         processingPlayers.clear();
-        getLogger().info(this.getName() + " désactivé.");
     }
 
     /** Erreur de lecture d'un fichier de configuration : nom du fichier et cause. */
