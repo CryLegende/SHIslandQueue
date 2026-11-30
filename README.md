@@ -49,7 +49,7 @@ plugins/SHIslandQueue/
 └── <a href="src/main/resources/messages.yml">messages.yml</a>
 </pre>
 
-Au premier démarrage avec `messages.yml`, le fichier est créé à partir de la section `messages` de l'ancien `config.yml` (textes déjà en place), complétée par ceux du jar ; cette section n'est plus lue ensuite.
+Au premier démarrage, `messages.yml` est créé à partir de la section `messages` de l'ancien `config.yml` si elle existe, puis complété par les valeurs du jar. Cette section n'est plus lue ensuite.
 
 ## Compilation
 
