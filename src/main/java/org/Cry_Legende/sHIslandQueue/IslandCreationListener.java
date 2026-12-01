@@ -1,6 +1,5 @@
 package org.Cry_Legende.sHIslandQueue;
 
-import com.bgsoftware.superiorskyblock.api.SuperiorSkyblockAPI; // Import statique
 import com.bgsoftware.superiorskyblock.api.events.PreIslandCreateEvent;
 import com.bgsoftware.superiorskyblock.api.wrappers.SuperiorPlayer;
 import org.bukkit.entity.Player;
@@ -33,8 +32,8 @@ public class IslandCreationListener implements Listener {
             return;
         }
 
-        // Utiliser GridManager.getIsland(ownerUUID) pour vérifier si le joueur a une île
-        if (SuperiorSkyblockAPI.getGrid().getIsland(player.getUniqueId()) != null) {
+        // L'île du joueur, telle que SSB2 la connaît
+        if (superiorPlayer.getIsland() != null) {
             this.plugin.getLogger().fine("Joueur " + player.getName() + " a déjà une île (détecté par SHIslandQueue via GridManager).");
             // Laisser SSB2 gérer le message d'erreur et l'annulation de l'événement
             return;

@@ -30,21 +30,20 @@ import java.util.logging.Level;
 
 public class SHIslandQueue extends JavaPlugin {
 
-    // Délai max (en secondes) laissé à SSB2 pour finir de créer une île de la file
-    private static final int CREATION_CHECK_ATTEMPTS = 60;
-
     private final Queue<QueuedCreation> creationQueue = new LinkedList<>();
     private final UuidSet processingPlayers = new UuidSet();
 
     private long nextAvailableSlotTimestamp = 0L;
     private int creationIntervalSeconds;
+    // Délai max (en secondes) laissé à SSB2 pour finir de créer une île de la file
+    private int creationTimeoutSeconds;
+    private String schematicName;
     private BukkitTask queueProcessorTask;
 
     private YamlConfiguration messages;
 
     @Override
     public void onEnable() {
-        saveDefaultConfig();
         saveMessagesIfAbsent();
         try {
             loadSettings();
@@ -104,19 +103,26 @@ public class SHIslandQueue extends JavaPlugin {
     }
 
     /**
-     * Relit config.yml et messages.yml. Rien n'est remplacé tant que les deux fichiers ne sont pas lus sans erreur.
-     * La file, le créneau en cours et les joueurs en cours de traitement ne sont jamais touchés.
+     * Relit config.yml et messages.yml, en y ajoutant les options nouvelles du jar. Rien n'est remplacé tant que les
+     * deux fichiers ne sont pas lus sans erreur. La file, le créneau en cours et les joueurs en cours de traitement ne
+     * sont jamais touchés.
      */
     public void loadSettings() throws ConfigException {
         YamlConfiguration config = readYaml("config.yml");
         YamlConfiguration loadedMessages = readYaml("messages.yml");
-        creationIntervalSeconds = Math.max(1, config.getInt("creation-interval-seconds", 10));
+        applySettings(config);
         messages = loadedMessages;
+    }
+
+    private void applySettings(YamlConfiguration config) {
+        creationIntervalSeconds = Math.max(1, config.getInt("creation-interval-seconds", 10));
+        creationTimeoutSeconds = Math.max(1, config.getInt("creation-timeout-seconds", 60));
+        schematicName = config.getString("schematic", "default");
     }
 
     /** Valeurs du jar, quand un fichier est illisible au démarrage. */
     private void useBundledDefaults() {
-        creationIntervalSeconds = Math.max(1, bundled("config.yml").getInt("creation-interval-seconds", 10));
+        applySettings(bundled("config.yml"));
         messages = bundled("messages.yml");
     }
 
@@ -128,17 +134,19 @@ public class SHIslandQueue extends JavaPlugin {
         }
     }
 
-    /** Fichier du dossier du plugin lu strictement (erreur de syntaxe signalée), complété par les valeurs du jar. */
+    /**
+     * Fichier du dossier du plugin lu strictement (erreur de syntaxe signalée), complété par les options nouvelles du
+     * jar et par ses valeurs.
+     */
     private YamlConfiguration readYaml(String name) throws ConfigException {
-        YamlConfiguration yaml = new YamlConfiguration();
         try {
-            yaml.load(new File(getDataFolder(), name));
+            return FichierConfig.charger(this, name);
         } catch (IOException | InvalidConfigurationException e) {
-            String reason = e.getMessage() == null ? e.toString() : e.getMessage().lines().findFirst().orElse("");
+            // FichierConfig préfixe déjà le nom du fichier : l'erreur d'origine suffit
+            Throwable cause = e instanceof InvalidConfigurationException && e.getCause() != null ? e.getCause() : e;
+            String reason = cause.getMessage() == null ? cause.toString() : cause.getMessage().lines().findFirst().orElse("");
             throw new ConfigException(name, reason);
         }
-        yaml.setDefaults(bundled(name));
-        return yaml;
     }
 
     /**
@@ -179,7 +187,7 @@ public class SHIslandQueue extends JavaPlugin {
         if (message == null) {
             message = "&cMessage inconnu (" + this.getName() + "): " + key;
         }
-        message = message.replace("%prefix%", messages == null ? "" : translateColors(messages.getString("prefix", "")));
+        message = message.replace("%prefix%", messages == null ? "" : translateColors(messages.getString("prefix")));
         for (int i = 0; i + 1 < replacements.length; i += 2) {
             message = message.replace(replacements[i], replacements[i + 1]);
         }
@@ -219,7 +227,7 @@ public class SHIslandQueue extends JavaPlugin {
 
                 creationQueue.poll();
 
-                if (SuperiorSkyblockAPI.getGrid().getIsland(superiorPlayerToProcess.getUniqueId()) != null) {
+                if (superiorPlayerToProcess.getIsland() != null) {
                     sendMessage(playerToProcess, getMessage("already-has-island"));
                     nextAvailableSlotTimestamp = currentTime + (creationIntervalSeconds * 1000L);
                     return;
@@ -230,7 +238,7 @@ public class SHIslandQueue extends JavaPlugin {
                 processingPlayers.add(playerToProcess.getUniqueId());
 
                 com.bgsoftware.superiorskyblock.api.handlers.SchematicManager schemManager = SuperiorSkyblockAPI.getSchematics();
-                Schematic schematicToUse = schemManager.getSchematic("default");
+                Schematic schematicToUse = schemManager.getSchematic(schematicName);
                 if (schematicToUse == null) {
                     schematicToUse = schemManager.getSchematics().stream()
                         .map(schemManager::getSchematic)
@@ -280,7 +288,7 @@ public class SHIslandQueue extends JavaPlugin {
                             finalIslandBiome, islandNameForCreation, false); // Appel corrigé
 
                         // SSB2 colle le schematic en asynchrone : l'île n'est enregistrée qu'à la fin
-                        awaitIslandCreation(superiorPlayerToProcess.getUniqueId(), playerToProcess.getName());
+                        awaitIslandCreation(superiorPlayerToProcess, playerToProcess.getName());
                     } catch (Exception e) {
                         sendMessage(playerToProcess, getMessage("creation-failed"));
                         getLogger().log(Level.SEVERE, "Exception during island creation for " + playerToProcess.getName(), e);
@@ -296,21 +304,22 @@ public class SHIslandQueue extends JavaPlugin {
     /**
      * Attend que SSB2 ait enregistré l'île (vérifié chaque seconde) avant d'annoncer le résultat.
      */
-    private void awaitIslandCreation(UUID playerUniqueId, String playerName) {
+    private void awaitIslandCreation(SuperiorPlayer owner, String playerName) {
+        UUID playerUniqueId = owner.getUniqueId();
         new BukkitRunnable() {
             private int attempts = 0;
 
             @Override
             public void run() {
-                Island newIsland = SuperiorSkyblockAPI.getGrid().getIsland(playerUniqueId);
+                Island newIsland = owner.getIsland();
                 Player player = Bukkit.getPlayer(playerUniqueId);
                 if (newIsland != null) {
                     sendMessage(player, getMessage("creation-successful"));
                     getLogger().info("Successfully created island for " + playerName);
                     cancel();
-                } else if (++attempts >= CREATION_CHECK_ATTEMPTS) {
+                } else if (++attempts >= creationTimeoutSeconds) {
                     sendMessage(player, getMessage("creation-failed"));
-                    getLogger().log(Level.WARNING, "Failed to create island for " + playerName + " or island object not retrievable after " + CREATION_CHECK_ATTEMPTS + "s.");
+                    getLogger().log(Level.WARNING, "Failed to create island for " + playerName + " or island object not retrievable after " + attempts + "s.");
                     cancel();
                 }
             }

@@ -20,3 +20,10 @@
 
 # Délai, en secondes, entre deux créations d'îles. Un nouvel intervalle s'applique à partir du prochain créneau.
 creation-interval-seconds: 5
+
+# Schematic SuperiorSkyblock2 des îles créées par la file. S'il n'existe pas, le premier schematic chargé est pris.
+schematic: "default"
+
+# Temps maximum, en secondes, laissé à SuperiorSkyblock2 pour finir une île de la file. Au-delà, le joueur reçoit
+# creation-failed.
+creation-timeout-seconds: 60
